@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universe: Meteor Storm</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'Courier New', Courier, monospace;
+            color: white;
+            user-select: none;
+        }
+
+        /* --- STARS --- */
+        .star {
+            position: absolute;
+            background: white;
+            border-radius: 50%;
+            opacity: 0.8;
+            animation: twinkle 2s infinite ease-in-out alternate;
+        }
+
+        @keyframes twinkle {
+            from { opacity: 0.3; }
+            to { opacity: 1; }
+        }
+
+        /* --- METEOR BIASA --- */
+        .meteor {
+            position: absolute;
+            background: linear-gradient(to bottom, rgba(255,255,255,1) 0%, rgba(255,255,255,0) 100%);
+            transform: rotate(225deg); 
+            pointer-events: none; 
+            opacity: 0;
+            z-index: 5;
+            filter: drop-shadow(0 0 2px white);
+            border-radius: 50px; /* Kepala bulat sikit */
+        }
+
+        /* --- KING METEOR (GERGASI) --- */
+        .meteor.giant {
+            background: linear-gradient(to bottom, #ffcc00 0%, #ff4500 40%, transparent 100%);
+            filter: drop-shadow(0 0 10px #ff4500); /* Glow Merah/Oren */
+            z-index: 6; /* Atas meteor biasa */
+        }
+
+        @keyframes meteorFall {
+            0% {
+                transform: translate(0, 0) rotate(225deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(-800px, 800px) rotate(225deg); /* Lagi jauh perjalanan */
+                opacity: 0;
+            }
+        }
+
+        /* --- MATAHARI --- */
+        #sun {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            background: radial-gradient(circle, #ffd700, #ff8c00);
+            border-radius: 50%;
+            box-shadow: 0 0 50px #ff8c00, 0 0 100px #ff4500;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+        }
+
+        /* --- PLANET --- */
+        .planet {
+            position: absolute;
+            border-radius: 50%;
+            cursor: grab;
+            z-index: 20;
+            box-shadow: inset -2px -2px 6px rgba(0,0,0,0.5);
+            transition: transform 0.1s;
+        }
+        .planet:active {
+            cursor: grabbing;
+            transform: scale(1.2);
+        }
+
+        /* --- UI --- */
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        .controls-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            z-index: 100;
+            width: 200px;
+            text-align: center;
+        }
+
+        label { display: block; margin-bottom: 5px; font-weight: bold; text-align: left; }
+        input[type=range] { width: 100%; cursor: pointer; margin-bottom: 10px; }
+        
+        button {
+            background: #ff4500; /* Warna butang garang sikit */
+            border: none;
+            color: white;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+            width: 100%;
+        }
+        button:hover { background: #ff6347; transform: scale(1.05); }
+
+        #timerDisplay { font-size: 11px; color: #ccc; margin-top: 8px; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1>Universe 3.0</h1>
+        <p>Awas: Ribut Meteor!</p>
+    </div>
+
+    <div class="controls-container">
+        <label>Kelajuan Planet:</label>
+        <input type="range" id="speedSlider" min="0" max="5" step="0.1" value="1">
+        
+        <button onclick="triggerMeteorShower()">PANGGIL RIBUT!</button>
+        <div id="timerDisplay">Next Storm: 30s</div>
+    </div>
+
+    <div id="sun"></div>
+
+    <script>
+        // --- CONFIG ---
+        const container = document.body;
+        
+        const planetsData = [
+            { size: 15, baseSpeed: 0.015, color: '#A0C4FF', dist: 100, angle: 0 }, 
+            { size: 25, baseSpeed: 0.010, color: '#FFADAD', dist: 160, angle: 1 }, 
+            { size: 28, baseSpeed: 0.007, color: '#9BF6FF', dist: 240, angle: 2 }, 
+            { size: 20, baseSpeed: 0.005, color: '#FDFFB6', dist: 300, angle: 3 }, 
+            { size: 45, baseSpeed: 0.002, color: '#BDB2FF', dist: 400, angle: 4 }  
+        ];
+
+        const planets = [];
+        let isDragging = false;
+        let draggedPlanet = null;
+        let timeSpeed = 1.0; 
+
+        // --- SPEED SLIDER ---
+        document.getElementById('speedSlider').addEventListener('input', (e) => {
+            timeSpeed = parseFloat(e.target.value);
+        });
+
+        // --- METEOR LOGIC (YANG BARU) ---
+        function createMeteor() {
+            const meteor = document.createElement('div');
+            meteor.classList.add('meteor');
+            
+            // Tentukan Jenis Meteor (Biasa vs Gergasi)
+            const randomChance = Math.random();
+            let width, height, duration;
+
+            if (randomChance > 0.95) { 
+                // 5% Chance dapat GIANT METEOR
+                meteor.classList.add('giant');
+                width = Math.random() * 8 + 6; // Tebal 6px - 14px
+                height = Math.random() * 300 + 400; // Ekor panjang gila (400px-700px)
+                duration = Math.random() * 0.5 + 1.5; // Jatuh lambat sikit sebab berat (feel)
+            } else {
+                // Meteor Biasa
+                width = Math.random() * 3 + 1; // 1px - 4px
+                height = Math.random() * 150 + 100; // Ekor biasa
+                duration = Math.random() * 0.5 + 0.5; // Laju
+            }
+
+            // Set Style
+            meteor.style.width = width + 'px';
+            meteor.style.height = height + 'px';
+            meteor.style.animation = `meteorFall ${duration}s linear`;
+
+            // Random Position
+            // Kita bagi dia start lebih kanan supaya lalu tengah skrin
+            const startX = Math.random() * (window.innerWidth * 1.5) - (window.innerWidth * 0.2);
+            const startY = Math.random() * -500; // Mula jauh kat atas
+
+            meteor.style.left = startX + 'px';
+            meteor.style.top = startY + 'px';
+
+            container.appendChild(meteor);
+
+            // Buang lepas habis
+            setTimeout(() => { meteor.remove(); }, duration * 1000);
+        }
+
+        function triggerMeteorShower() {
+            // JUMLAH METEOR: Random antara 40 hingga 80 ketul!
+            let count = 0;
+            const maxMeteors = Math.floor(Math.random() * 40) + 40; 
+
+            // Interval laju (hujan lebat)
+            const showerInterval = setInterval(() => {
+                createMeteor();
+                count++;
+                if (count >= maxMeteors) clearInterval(showerInterval);
+            }, 50); // Keluar setiap 0.05 saat
+        }
+
+        // TIMER 30 SAAT
+        let secondsLeft = 30;
+        const timerDisplay = document.getElementById('timerDisplay');
+        setInterval(() => {
+            secondsLeft--;
+            timerDisplay.innerText = `Next Storm: ${secondsLeft}s`;
+            if (secondsLeft <= 0) {
+                triggerMeteorShower();
+                secondsLeft = 30;
+            }
+        }, 1000);
+
+        // --- STARS & PLANETS (Sama macam dulu) ---
+        function createStars() {
+            for(let i=0; i<250; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                const size = Math.random() * 2;
+                star.style.left = Math.random() * window.innerWidth + 'px';
+                star.style.top = Math.random() * window.innerHeight + 'px';
+                star.style.width = size + 'px';
+                star.style.height = size + 'px';
+                star.style.animationDuration = (Math.random() * 3 + 1) + 's';
+                container.appendChild(star);
+            }
+        }
+
+        function initPlanets() {
+            planetsData.forEach((data, index) => {
+                const el = document.createElement('div');
+                el.className = 'planet';
+                el.style.width = data.size + 'px';
+                el.style.height = data.size + 'px';
+                el.style.backgroundColor = data.color;
+                el.style.boxShadow = `0 0 15px ${data.color}`;
+                const planetObj = { element: el, ...data, id: index, isHeld: false };
+                el.addEventListener('mousedown', (e) => startDrag(e, planetObj));
+                el.addEventListener('touchstart', (e) => startDrag(e, planetObj), {passive: false});
+                container.appendChild(el);
+                planets.push(planetObj);
+            });
+        }
+
+        function animate() {
+            const cx = window.innerWidth / 2;
+            const cy = window.innerHeight / 2;
+            planets.forEach(p => {
+                if (!p.isHeld) {
+                    p.angle += (p.baseSpeed * timeSpeed);
+                    const x = cx + Math.cos(p.angle) * p.dist;
+                    const y = cy + Math.sin(p.angle) * p.dist;
+                    p.element.style.left = (x - p.size/2) + 'px';
+                    p.element.style.top = (y - p.size/2) + 'px';
+                }
+            });
+            requestAnimationFrame(animate);
+        }
+
+        // --- DRAG LOGIC ---
+        function startDrag(e, planet) {
+            isDragging = true; draggedPlanet = planet; planet.isHeld = true; planet.element.style.cursor = 'grabbing';
+        }
+        function endDrag() {
+            if (!isDragging || !draggedPlanet) return;
+            const cx = window.innerWidth / 2; const cy = window.innerHeight / 2;
+            const rect = draggedPlanet.element.getBoundingClientRect();
+            const dx = (rect.left + rect.width/2) - cx; const dy = (rect.top + rect.height/2) - cy;
+            draggedPlanet.dist = Math.sqrt(dx*dx + dy*dy); draggedPlanet.angle = Math.atan2(dy, dx);
+            draggedPlanet.isHeld = false; isDragging = false; draggedPlanet = null;
+        }
+        function moveDrag(e) {
+            if (!isDragging || !draggedPlanet) return;
+            e.preventDefault();
+            let cx = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+            let cy = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+            draggedPlanet.element.style.left = (cx - draggedPlanet.size/2) + 'px';
+            draggedPlanet.element.style.top = (cy - draggedPlanet.size/2) + 'px';
+        }
+
+        window.addEventListener('mouseup', endDrag); window.addEventListener('mousemove', moveDrag);
+        window.addEventListener('touchend', endDrag); window.addEventListener('touchmove', moveDrag, {passive: false});
+
+        createStars(); initPlanets(); animate();
+    </script>
+</body>
+</html>
